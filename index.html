@@ -960,14 +960,20 @@ async function importBundle(b,defaut){let n=0,np=0,ne=0;
   if(Array.isArray(b.edt)){const cid=assurerClasse(cl);b.edt.filter(x=>/hist|g[ée]o|e\.?m\.?c|moral/i.test(x.mat||'')).forEach(x=>{
     const c=S.creneaux.find(c=>Math.abs(toMin(c.debut)-toMin(String(x.a).slice(0,5)))<=5);if(c&&!S.edt[x.j+'|'+c.code]){S.edt[x.j+'|'+c.code]=cid;ne++;}});}
   return {n,np,ne,cl:canonClasse(cl)};}
+function bundlesDepuisJS(f){return new Promise((res,rej)=>{window.__ED_BUNDLES=undefined;window.__ED_BUNDLE=undefined;window.__ED_STAMP=undefined;
+  const u=URL.createObjectURL(f);const sc=document.createElement('script');sc.src=u;
+  sc.onload=()=>{URL.revokeObjectURL(u);sc.remove();const b=window.__ED_BUNDLES||(window.__ED_BUNDLE?[window.__ED_BUNDLE]:null);
+    if(b){const st=window.__ED_STAMP;if(st&&st>(S.edStamp||0)){S.edStamp=st;}res(b);}else f.text().then(t=>{try{res(bundlesDepuisTexte(t));}catch(e){rej(e)}});};
+  sc.onerror=()=>{URL.revokeObjectURL(u);sc.remove();f.text().then(t=>{try{res(bundlesDepuisTexte(t));}catch(e){rej(e)}});};
+  document.head.appendChild(sc);});}
 function bundlesDepuisTexte(t){t=t.trim();
   if(/^window\./.test(t)){const i=t.indexOf('=');let j=t.indexOf(';\nwindow.',i);if(j<0)j=t.lastIndexOf(';');t=t.slice(i+1,j).trim();}
-  const o=JSON.parse(t);return o;}
+  const o=JSON.parse(t.replace(/\bNaN\b|-?\bInfinity\b/g,'null'));return o;}
 async function importFichiers(files){files=[...files];busy(true,'IMPORT EN COURS…');const bilan=[];let photosLibres=0,eleves=0;
   try{
     for(const f of files.filter(f=>!/\.(jpe?g|png|webp|pdf)$/i.test(f.name))){
       try{const ext=f.name.split('.').pop().toLowerCase();
-        if(ext==='js'||ext==='json'){const o=bundlesDepuisTexte(await f.text());
+        if(ext==='js'||ext==='json'){const o=ext==='js'?await bundlesDepuisJS(f):bundlesDepuisTexte(await f.text());
           if(o&&o.classes&&o.passages){busy(false);restaurerObj(o);return;}
           const arr=Array.isArray(o)?o:[o];
           if(arr.some(x=>x&&Array.isArray(x.eleves))){for(const b of arr.filter(x=>x&&Array.isArray(x.eleves))){const r=await importBundle(b,classeDepuisNomFichier(f.name));bilan.push(r);}}
