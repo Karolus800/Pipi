@@ -1040,7 +1040,7 @@ function toutEffacer(){confirmer('Effacer <b>toutes</b> les données : classes, 
 /* ============ IMPORT AUTOMATIQUE DE L'EXPORT ECOLEDIRECTE ============ */
 // Le script ed_export dépose boussole_ed_import.js dans Informatique\Gestion_de_classe : Pipi le relit tout seul.
 const ED_JS='../Gestion_de_classe/boussole_ed_import.js';
-function autoED(force){if(!force&&location.protocol!=='file:')return;
+function autoED(force){if(location.protocol!=='file:'){if(force){toast('Version en ligne : elle ne peut pas lire ton Drive toute seule. Choisis <b>boussole_ed_import.js</b> (Informatique › Gestion_de_classe) dans la fenêtre qui s\'ouvre.',1);document.getElementById('file').click();}return;}
   const s=document.createElement('script');s.src=ED_JS+'?t='+Date.now();
   window.__ED_BUNDLES=undefined;window.__ED_BUNDLE=undefined;window.__ED_STAMP=undefined;
   s.onload=async()=>{s.remove();
