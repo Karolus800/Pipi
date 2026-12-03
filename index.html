@@ -436,7 +436,7 @@ tr:hover td{background:rgba(61,155,255,.05)}
 /* ============================================================
    PIPI v2 — Karolus800
    ============================================================ */
-const KEY='pipi_v1';const PIPI_V='2026-12-03b';
+const KEY='pipi_v1';const PIPI_V='2026-12-03c';
 const JOURS=['Dim','Lun','Mar','Mer','Jeu','Ven','Sam'];
 const JOURS_L=['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'];
 const CRENEAUX_DEF=[
@@ -967,7 +967,7 @@ function bundlesDepuisJS(f){return new Promise((res,rej)=>{window.__ED_BUNDLES=u
   sc.onerror=()=>{URL.revokeObjectURL(u);sc.remove();f.text().then(t=>{try{res(bundlesDepuisTexte(t));}catch(e){rej(e)}});};
   document.head.appendChild(sc);});}
 function bundlesDepuisTexte(t){t=t.trim();
-  if(/^window\./.test(t)){const i=t.indexOf('=');let j=t.indexOf(';\nwindow.',i);if(j<0)j=t.lastIndexOf(';');t=t.slice(i+1,j).trim();}
+  if(/^window\./.test(t)){const i=t.indexOf('=');let j=t.search(/;\s*window\./);if(j<i)j=-1;if(j<0)j=t.lastIndexOf(';');t=t.slice(i+1,j).trim();}
   const o=JSON.parse(t.replace(/\bNaN\b|-?\bInfinity\b/g,'null'));return o;}
 async function importFichiers(files){files=[...files];busy(true,'IMPORT EN COURS…');const bilan=[];let photosLibres=0,eleves=0;
   try{
