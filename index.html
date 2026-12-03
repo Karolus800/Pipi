@@ -436,7 +436,7 @@ tr:hover td{background:rgba(61,155,255,.05)}
 /* ============================================================
    PIPI v2 — Karolus800
    ============================================================ */
-const KEY='pipi_v1';const PIPI_V='2026-12-03c';
+const KEY='pipi_v1';const PIPI_V='2026-12-03d';
 const JOURS=['Dim','Lun','Mar','Mer','Jeu','Ven','Sam'];
 const JOURS_L=['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'];
 const CRENEAUX_DEF=[
@@ -870,7 +870,17 @@ const JOUR_IDX={lun:1,mar:2,mer:3,jeu:4,ven:5,sam:6};
 const RX_CLASSE=/(?:^|[^0-9A-Za-zÀ-ÿ])([3-6])\s*(?:e|è|E|È|eme|ème|EME|ÈME|°|ieme|ième|IEME)?\s*[-_ ]?\s*([A-Ha-h])(?![A-Za-zÀ-ÿ0-9])/g;
 const RX_HEURE=/(?:^|[^0-9])([01]?\d|2[0-3])\s*[hH:]\s*([0-5]\d)?(?![0-9])/g;
 // Analyse : renvoie [{jour, cr, classe}]
-function analyseEdt(runs,creneaux){
+/* Créneaux horaires déduits des plages « 8h00 - 8h55 » lues dans le PDF */
+function creneauxDepuisPlages(pl){const cnt={};pl.forEach(p=>{const k=p.a+'|'+p.b;cnt[k]=(cnt[k]||0)+1;});
+  let L=Object.keys(cnt).map(k=>{const [a,b]=k.split('|').map(Number);return {a,b,n:cnt[k]};});
+  // une plage qui en recouvre exactement deux autres = cours double, on l'écarte
+  L=L.filter(x=>!L.some(y=>y!==x&&y.a===x.a&&y.b<x.b&&L.some(z=>z!==y&&Math.abs(z.a-y.b)<=20&&Math.abs(z.b-x.b)<=2)));
+  L=L.filter(x=>x.b-x.a>=30&&x.b-x.a<=75).sort((x,y)=>x.a-y.a||y.n-x.n);
+  const out=[];L.forEach(x=>{const prev=out[out.length-1];if(prev&&x.a<prev.b-3){if(x.n>prev.n)out[out.length-1]=x;return;}out.push(x);});
+  if(out.length<3)return null;
+  const hh=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');let nm=0,ns=0;
+  return out.map(x=>({code:x.a<12*60+30?'M'+(++nm):'S'+(++ns),debut:hh(x.a),fin:hh(x.b)}));}
+function analyseEdt(runs,creneaux,detecter){
   const days={};runs.forEach(r=>{const m=r.str.trim().match(RX_JOUR);if(m){const j=JOUR_IDX[norm(m[1]).slice(0,3)];if(j&&!days[j])days[j]={x:(r.x0+r.x1)/2,y:r.y,w:r.x1-r.x0};}});
   const dj=Object.entries(days).map(([j,p])=>({j:+j,...p}));
   if(dj.length<3)return {err:'Je ne trouve pas les jours (Lundi, Mardi…) dans ce PDF. Est-ce un PDF scanné (image) ? Remplis alors la grille à la main.'};
@@ -884,13 +894,20 @@ function analyseEdt(runs,creneaux){
   const jourDe=v=>{let best=null,bd=1e9;dj.forEach((d,i)=>{const dd=Math.abs(v-centres[i]);if(dd<bd){bd=dd;best=d.j;}});return bd<=pas*.6?best:null;};
   const headPos=colonnes?Math.max(...dj.map(d=>d.y)):Math.max(...dj.map(d=>d.x+d.w/2));
   // Heures : étiquettes de l'axe (hors colonnes de jours) et heures dans les cases
-  const axe=[],dansCases=[];
+  const axe=[],dansCases=[],plages=[];
   runs.forEach(r=>{let m;RX_HEURE.lastIndex=0;const hs=[];while((m=RX_HEURE.exec(r.str))){const h=+m[1],mi=+(m[2]||0);if(h>=7&&h<=19)hs.push(h*60+mi);}
     if(!hs.length)return;const jr=jourDe(A(r));
-    if(jr==null)axe.push({p:T(r),m:hs[0]});else dansCases.push({j:jr,p:T(r),a:A(r),m:hs[0],range:hs.length>=2});});
+    const fin=hs.length>=2&&hs[1]-hs[0]>=25&&hs[1]-hs[0]<=240?hs[1]:null;if(fin)plages.push({a:hs[0],b:fin});
+    if(jr==null)axe.push({p:T(r),m:hs[0]});else dansCases.push({j:jr,p:T(r),a:A(r),m:hs[0],fin,range:!!fin});});
   axe.sort((a,b)=>a.p-b.p);
   const axeOk=axe.filter((a,i)=>i===0||a.m>axe[i-1].m);
   const interp=p=>{if(axeOk.length<2)return null;let i=0;while(i<axeOk.length-2&&p>axeOk[i+1].p)i++;const a=axeOk[i],b=axeOk[i+1];return a.m+(p-a.p)*(b.m-a.m)/((b.p-a.p)||1);};
+  let det=creneauxDepuisPlages(plages);
+  if(det){// garder les anciens créneaux qui ne chevauchent aucun créneau lu (heures où tu n'as pas cours)
+    const ext=creneaux.filter(c=>!det.some(d=>toMin(c.debut)<toMin(d.fin)-3&&toMin(c.fin)>toMin(d.debut)+3)).map(c=>({...c}));
+    const all=det.concat(ext).sort((a,b)=>toMin(a.debut)-toMin(b.debut));let nm=0,ns=0;
+    det=all.map(c=>({code:toMin(c.debut)<12*60+30?'M'+(++nm):'S'+(++ns),debut:c.debut,fin:c.fin}));}
+  if(detecter&&det)creneaux=det;
   const crDe=mn=>{if(mn==null)return null;const c=creneaux.find(c=>mn>=toMin(c.debut)-3&&mn<toMin(c.fin)-3);return c?c.code:null;};
   const res=[];const vu=new Set();
   runs.forEach(r=>{let m;RX_CLASSE.lastIndex=0;
@@ -899,21 +916,22 @@ function analyseEdt(runs,creneaux){
       const classe=m[1]+'e '+m[2].toUpperCase();const j=jourDe(A(r));if(!j)continue;
       // 1) heure écrite dans la case, juste au-dessus (ou sur la même ligne)
       const cand=dansCases.filter(h=>h.j===j&&h.p<=T(r)+2&&T(r)-h.p<pas*1.2).sort((a,b)=>(b.range-a.range)||(b.p-a.p));
-      let mn=null;const proche=cand.find(h=>T(r)-h.p<(colonnes?60:pas));
-      if(proche)mn=proche.m;
+      let mn=null,mf=null;const proche=cand.find(h=>T(r)-h.p<(colonnes?60:pas));
+      if(proche){mn=proche.m;mf=proche.fin;}
       // 2) sinon, position sur l'axe des heures
       if(mn==null)mn=interp(T(r));
-      const cr=crDe(mn);if(!cr)continue;const k=j+'|'+cr+'|'+classe;if(vu.has(k))continue;vu.add(k);res.push({jour:j,cr,classe});}
+      const crs=mf?creneaux.filter(c=>toMin(c.debut)>=mn-5&&toMin(c.fin)<=mf+5).map(c=>c.code):[];if(!crs.length){const c1=crDe(mn);if(c1)crs.push(c1);}
+      for(const cr of crs){const k=j+'|'+cr+'|'+classe;if(vu.has(k))continue;vu.add(k);res.push({jour:j,cr,classe});}}
   });
   if(!res.length)return {err:'Jours trouvés, mais aucune classe (ex. « 5e D », « 4EME E », « 3B ») n\'a pu être placée. Remplis la grille à la main.'};
-  return {res,colonnes};
+  return {res,colonnes,creneaux:det};
 }
 async function importEdtPdf(f){if(!f)return;busy(true,'LECTURE DE L\'EMPLOI DU TEMPS…');
   let lib;try{lib=await pdfjs();}catch(e){busy(false);toast('Lecture PDF indisponible (pas de connexion ?).',1);return;}
   try{const pdf=await lib.getDocument({data:await f.arrayBuffer()}).promise;const page=await pdf.getPage(1);const vp=page.getViewport({scale:1});
     const tc=await page.getTextContent();
     const items=tc.items.map(it=>{const t=lib.Util.transform(vp.transform,it.transform);const h=Math.hypot(t[2],t[3])||it.height||8;return {str:it.str,x:t[4],y:t[5]-h*.8,w:it.width,h};});
-    const out=analyseEdt(runsDepuisItems(items),S.creneaux);
+    const RUNS=runsDepuisItems(items);const out=analyseEdt(RUNS,S.creneaux,true);PROPOSE_ANCIEN=out.creneaux?(analyseEdt(RUNS,S.creneaux,false).res||[]):null;PROPOSE_CR=out.creneaux||null;const CRV=out.creneaux||S.creneaux;
     // Aperçu
     const sc=Math.min(1.4,760/vp.width);const v2=page.getViewport({scale:sc});const cv=document.createElement('canvas');cv.width=v2.width;cv.height=v2.height;
     await page.render({canvasContext:cv.getContext('2d'),viewport:v2}).promise;const img=cv.toDataURL('image/png');busy(false);
@@ -922,17 +940,22 @@ async function importEdtPdf(f){if(!f)return;busy(true,'LECTURE DE L\'EMPLOI DU T
     const inconnues=[...new Set(out.res.map(r=>r.classe))].filter(c=>!classeParNom(c));
     modal(`<h2>Emploi du temps détecté</h2><p class="stat">${out.res.length} cours trouvés. Vérifie avec l'aperçu, puis valide : tu pourras corriger chaque case ensuite.</p>
       <div class="cols"><div><table class="edt" style="font-size:13px"><tr><th></th>${[1,2,3,4,5,6].filter(j=>j<6||out.res.some(r=>r.jour===6)).map(j=>`<th>${JOURS[j].toUpperCase()}</th>`).join('')}</tr>
-      ${S.creneaux.map(c=>`<tr><td class="hr">${c.code}</td>${[1,2,3,4,5,6].filter(j=>j<6||out.res.some(r=>r.jour===6)).map(j=>{const r=out.res.filter(r=>r.jour===j&&r.cr===c.code).map(r=>r.classe);
+      ${CRV.map(c=>`<tr><td class="hr"><b>${c.code}</b><br><small>${c.debut}–${c.fin}</small></td>${[1,2,3,4,5,6].filter(j=>j<6||out.res.some(r=>r.jour===6)).map(j=>{const r=out.res.filter(r=>r.jour===j&&r.cr===c.code).map(r=>r.classe);
         return `<td style="text-align:center;padding:6px;border-radius:9px;background:${r.length?'rgba(61,155,255,.18)':'#141740'};font-weight:600">${r.join(' / ')||'·'}</td>`;}).join('')}</tr>`).join('')}</table>
       ${inconnues.length?`<p class="stat">Classes créées (sans élèves pour l'instant) : <b>${inconnues.join(', ')}</b></p>`:''}</div>
       <div><img src="${img}" style="width:100%;border-radius:12px;border:1px solid var(--line)"></div></div>
+      ${PROPOSE_CR?`<label class="chk"><input type="checkbox" id="edtCr" checked> Mettre à jour mes créneaux horaires d'après ce PDF (${PROPOSE_CR.length} créneaux : ${PROPOSE_CR.map(c=>c.code+' '+c.debut.replace(':','h')).join(' · ')})</label>`:'<p class="stat">Horaires des créneaux non trouvés dans le PDF : tes créneaux actuels sont conservés.</p>'}
       <label class="chk"><input type="checkbox" id="edtRemp" checked> Remplacer la grille actuelle</label>
       <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" onclick="fermer()">Annuler</button><button class="btn pri" onclick="validerEdt()">Valider</button></div>`);
   }catch(e){console.error(e);busy(false);toast('Impossible de lire ce PDF.',1);}}
-let PROPOSE=[];
+let PROPOSE=[],PROPOSE_CR=null,PROPOSE_ANCIEN=null;
 function classeParNom(n){const k=cle(canonClasse(n));return Object.keys(S.classes).find(id=>cle(canonClasse(S.classes[id].nom))===k);}
 function assurerClasse(n){let id=classeParNom(n);if(!id){id=uid();S.classes[id]={nom:canonClasse(n),eleves:[]};}return id;}
-function validerEdt(){if(document.getElementById('edtRemp').checked)S.edt={};
+function validerEdt(){const maj=PROPOSE_CR&&document.getElementById('edtCr')&&document.getElementById('edtCr').checked;
+  if(PROPOSE_CR&&!maj&&PROPOSE_ANCIEN)PROPOSE=PROPOSE_ANCIEN;
+  if(maj){const ancien=S.creneaux,ed={};Object.entries(S.edt).forEach(([k,v])=>{const [j,code]=k.split('|');const c=ancien.find(c=>c.code===code);if(!c)return;
+      const n=PROPOSE_CR.find(n=>Math.abs(toMin(n.debut)-toMin(c.debut))<=10);if(n)ed[j+'|'+n.code]=v;});S.edt=ed;S.creneaux=PROPOSE_CR;OVERRIDE=null;}
+  if(document.getElementById('edtRemp').checked)S.edt={};
   PROPOSE.forEach(r=>{S.edt[r.jour+'|'+r.cr]=assurerClasse(r.classe);});if(PROPOSE.some(r=>r.jour===6))S.samedi=true;
   save();fermer();OVERRIDE=null;syncAuto(true);toast('✔ Emploi du temps enregistré. La classe s\'affichera automatiquement.');go('edt');}
 
