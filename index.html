@@ -436,7 +436,7 @@ tr:hover td{background:rgba(61,155,255,.05)}
 /* ============================================================
    PIPI v2 — Karolus800
    ============================================================ */
-const KEY='pipi_v1';
+const KEY='pipi_v1';const PIPI_V='2026-12-03b';
 const JOURS=['Dim','Lun','Mar','Mer','Jeu','Ven','Sam'];
 const JOURS_L=['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'];
 const CRENEAUX_DEF=[
@@ -982,7 +982,7 @@ async function importFichiers(files){files=[...files];busy(true,'IMPORT EN COURS
           const wb=XLSX.read(await f.arrayBuffer(),{type:'array'});let L=[];wb.SheetNames.forEach(sn=>{L=L.concat(XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:'',raw:false}));});
           eleves+=integrer(extraireEleves(L),document.getElementById('impClasse').value.trim()||classeDepuisNomFichier(f.name));}
         else eleves+=integrer(extraireEleves(parseCSV(await f.text())),document.getElementById('impClasse').value.trim()||classeDepuisNomFichier(f.name));
-      }catch(e){console.error(e);toast('Impossible de lire '+esc(f.name),1);}}
+      }catch(e){console.error(e);toast('Impossible de lire '+esc(f.name)+'<br><small>'+esc((e&&(e.name+' : '+e.message))||e)+' · Pipi '+PIPI_V+'</small>',1);}}
     // photos isolées (dossier « photos » de l'export : NOM_Prenom.jpg)
     const imgs=files.filter(f=>/\.(jpe?g|png|webp)$/i.test(f.name));
     if(imgs.length){const tous=[];for(const c of Object.values(S.classes))c.eleves.forEach(e=>tous.push(e));
