@@ -450,7 +450,7 @@ tr:hover td{background:rgba(61,155,255,.05)}
 /* ============================================================
    PIPI v2 — Karolus800
    ============================================================ */
-const KEY='pipi_v1';const PIPI_V='2026-12-11a';
+const KEY='pipi_v1';const PIPI_V='2026-12-11b';
 const JOURS=['Dim','Lun','Mar','Mer','Jeu','Ven','Sam'];
 const JOURS_L=['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'];
 const CRENEAUX_DEF=[
@@ -829,10 +829,16 @@ function resetFiltres(){['fEleve','fJour','fCr','fDu','fAu'].forEach(i=>document
 function histoFiltre(){const g=i=>document.getElementById(i).value;const fc=g('fClasse'),fe=g('fEleve'),fj=g('fJour'),fcr=g('fCr'),du=g('fDu'),au=g('fAu');
   return S.passages.filter(p=>{if(fc&&fc!=='*'&&p.classeId!==fc)return false;if(fe&&p.eleveId!==fe)return false;const d=new Date(p.depart);
     if(fj&&d.getDay()!==+fj)return false;if(fcr&&creneauDe(p.depart)!==fcr)return false;
-    if(du&&p.depart<new Date(du+'T00:00').getTime())return false;if(au&&p.depart>new Date(au+'T23:59:59').getTime())return false;return true;}).sort((a,b)=>b.depart-a.depart);}
+    if(du&&p.depart<new Date(du+'T00:00').getTime())return false;if(au&&p.depart>new Date(au+'T23:59:59').getTime())return false;return true;}).sort(triHCmp);}
+let TRIH={k:'date',d:-1};
+function triHCmp(a,b){const k=TRIH.k,mn=t=>{const d=new Date(t);return d.getHours()*60+d.getMinutes();};
+  const v=p=>k==='date'?p.depart:k==='nom'?nomComplet(eleveById(p.eleveId)):k==='classe'?(S.classes[p.classeId]?.nom||''):k==='cr'?(creneauDe(p.depart)||''):k==='sortie'?mn(p.depart):k==='retour'?(p.retour?mn(p.retour):null):(p.retour?p.retour-p.depart:Date.now()-p.depart);
+  const x=v(a),y=v(b);let r=typeof x==='string'||typeof y==='string'?String(x??'').localeCompare(String(y??''),'fr',{numeric:true}):((x??-1)-(y??-1));
+  return r*TRIH.d||(b.depart-a.depart);}
+function triHisto(k){TRIH=TRIH.k===k?{k,d:-TRIH.d}:{k,d:(k==='date'||k==='duree'||k==='sortie'||k==='retour')?-1:1};renderHisto();}
 function renderHisto(){const L=histoFiltre();const st=stats(L);
   document.getElementById('histoInfo').textContent=`${L.length} passage${L.length>1?'s':''} · temps cumulé ${duree(st.tot)}`;
-  document.getElementById('tHisto').innerHTML='<tr><th>Date</th><th>Élève</th><th>Classe</th><th>Créneau</th><th>Sortie</th><th>Retour</th><th>Durée</th><th></th></tr>'+
+  document.getElementById('tHisto').innerHTML='<tr>'+[['date','Date'],['nom','Élève'],['classe','Classe'],['cr','Créneau'],['sortie','Sortie'],['retour','Retour'],['duree','Durée']].map(([k,l])=>`<th class="s" onclick="triHisto('${k}')">${l}${TRIH.k===k?(TRIH.d>0?' ▲':' ▼'):''}</th>`).join('')+'<th></th></tr>'+
   (L.map(p=>{const e=eleveById(p.eleveId);return `<tr><td>${fmtDate(p.depart)}</td><td><span class="mini">${photoHTML(e)}</span><button class="link" onclick="fiche('${p.eleveId}')">${esc(nomComplet(e))}</button></td>
     <td>${esc(S.classes[p.classeId]?.nom||'')}</td><td>${libCr(creneauDe(p.depart))}</td><td>${hm(p.depart)}</td><td>${p.retour?hm(p.retour):'—'}</td><td>${durTag(p)}</td>
     <td style="white-space:nowrap"><button class="btn sm" onclick="editPassage('${p.id}')" title="Modifier">✎</button> <button class="btn sm dan" onclick="supprPassage('${p.id}')">✕</button></td></tr>`;}).join('')||'<tr><td colspan="8" class="empty">Aucun passage.</td></tr>');}
