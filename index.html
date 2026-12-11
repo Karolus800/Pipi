@@ -274,6 +274,9 @@ tr:hover td{background:rgba(61,155,255,.05)}
 @media (max-width:380px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .fsban{position:fixed;right:18px;bottom:18px;z-index:60;background:var(--panneau2);color:var(--jaune);border:1px solid var(--jaune);border-radius:12px;padding:10px 14px;font:inherit;font-size:13px;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.4)}
 @media (max-width:820px){.fsban{left:12px;right:12px;bottom:calc(78px + env(safe-area-inset-bottom))}}
+.sychip{position:fixed;top:12px;right:14px;z-index:55;background:var(--panneau2);color:var(--menthe);border:1px solid var(--trait);border-radius:999px;padding:6px 12px;font:inherit;font-size:12px;cursor:pointer}
+.sychip.err{color:var(--jaune);border-color:var(--jaune)}
+@media (max-width:820px){.sychip{top:auto;bottom:calc(84px + env(safe-area-inset-bottom));right:10px}}
 </style>
 </head>
 <body>
@@ -415,6 +418,15 @@ tr:hover td{background:rgba(61,155,255,.05)}
       <div class="panel"><h3>📅 Trimestres</h3><div id="trEdit"></div><button class="btn sm pri" style="margin-top:8px" onclick="saveTrim()">Enregistrer</button></div>
     </div>
     <div class="panel"><h3>🏫 Classes</h3><div class="tw" id="clList"></div></div>
+    <div class="panel"><h3>☁️ Synchronisation téléphone ↔ ordi</h3>
+      <p class="stat" style="margin:0 0 10px">Tes données sont rangées dans un dossier caché et privé de <b>ton</b> Google Drive : le téléphone et l'ordi s'y retrouvent automatiquement (passages fusionnés, rien n'est perdu).</p>
+      <div id="syncZone"></div></div>
+    <div class="panel"><h3>📱 Pipi sur ton téléphone</h3>
+      <div class="row" style="align-items:center;gap:18px;flex-wrap:wrap"><div id="qrPipi" style="background:#fff;padding:10px;border-radius:12px;width:160px;height:160px;display:grid;place-items:center;color:#0E1030;font-size:12px">QR code…</div>
+      <div style="flex:1;min-width:220px"><p class="stat" style="margin:0 0 8px">Scanne ce QR code avec ton téléphone, ou ouvre :</p>
+      <p style="margin:0 0 10px"><a href="https://karolus800.github.io/Pipi/" target="_blank" rel="noopener" style="color:var(--bleu);font-weight:700;word-break:break-all">https://karolus800.github.io/Pipi/</a></p>
+      <button class="btn" onclick="copierLien()">📋 Copier le lien</button>
+      <p class="stat" style="margin:10px 0 0">Puis « Ajouter à l'écran d'accueil ». Les données du téléphone restent sur le téléphone.</p></div></div></div>
     <div class="panel"><h3>💾 Sauvegarde sur le Drive</h3>
       <p class="stat" style="margin:0 0 10px">Choisis une fois ton dossier <b>Mon Drive\Informatique\Pipi</b> : Pipi y enregistre ensuite tout seul <b>Pipi_sauvegarde.json</b> (passages, classes, emploi du temps, réglages, photos) quelques secondes après chaque modification, et garde une copie datée par semaine (les 8 dernières, dans le sous-dossier « Sauvegardes Pipi »).</p>
       <div class="row" style="margin-bottom:10px"><button class="btn pri" onclick="choisirDossier()">📁 Choisir le dossier de sauvegarde</button>
@@ -430,13 +442,14 @@ tr:hover td{background:rgba(61,155,255,.05)}
 </main>
 </div>
 <div id="modal"></div>
+<button id="syChip" class="sychip hidden" title="Synchronisation Google Drive"></button>
 <div id="toasts"></div>
 
 <script>
 /* ============================================================
    PIPI v2 — Karolus800
    ============================================================ */
-const KEY='pipi_v1';const PIPI_V='2026-12-03d';
+const KEY='pipi_v1';const PIPI_V='2026-12-09a';
 const JOURS=['Dim','Lun','Mar','Mer','Jeu','Ven','Sam'];
 const JOURS_L=['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'];
 const CRENEAUX_DEF=[
@@ -444,25 +457,109 @@ const CRENEAUX_DEF=[
   {code:'S1',debut:'13:30',fin:'14:25'},{code:'S2',debut:'14:25',fin:'15:20'},{code:'S3',debut:'15:35',fin:'16:30'},{code:'S4',debut:'16:30',fin:'17:25'}];
 const TRIM_DEF=[{nom:'T1',du:'2026-09-01',au:'2026-11-30'},{nom:'T2',du:'2026-12-01',au:'2027-02-28'},{nom:'T3',du:'2027-03-01',au:'2027-07-04'}];
 let S={classes:{},classeActive:null,passages:[],creneaux:CRENEAUX_DEF,edt:{},auto:true,samedi:false,trimestres:TRIM_DEF,
-  regles:{seuil:3,semaines:6,hebdo:3,long:8,seul:true}};
+  regles:{seuil:3,semaines:6,hebdo:3,long:8,seul:true},tomb:{p:{},c:{}},majR:0};
 let PH={};            // photos {eleveId: dataURL} (IndexedDB)
 let OVERRIDE=null;    // {classeId, until}
 let MEM_ONLY=false;
 
 /* ---------- stockage ---------- */
 function load(){try{const r=localStorage.getItem(KEY);if(r){const o=JSON.parse(r);S={...S,...o,regles:{...S.regles,...(o.regles||{})}};
-  if(!o.trimestres)S.trimestres=TRIM_DEF;if(!o.edt)S.edt={};}}catch(e){MEM_ONLY=true;}}
-function save(){planFS();try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){if(!MEM_ONLY){MEM_ONLY=true;toast('Stockage indisponible : télécharge une sauvegarde.',1);}}}
+  if(!o.trimestres)S.trimestres=TRIM_DEF;if(!o.edt)S.edt={};if(!o.tomb||!o.tomb.p)S.tomb={p:{},c:{}};}}catch(e){MEM_ONLY=true;}}
+function save(){planFS();marqueReglages();planSync();try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){if(!MEM_ONLY){MEM_ONLY=true;toast('Stockage indisponible : télécharge une sauvegarde.',1);}}}
 let DB=null;
 function idb(){return new Promise(res=>{if(DB)return res(DB);try{const r=indexedDB.open('pipi_photos',1);
   r.onupgradeneeded=()=>r.result.createObjectStore('p');r.onsuccess=()=>{DB=r.result;res(DB)};r.onerror=()=>res(null);}catch(e){res(null)}});}
-async function phPut(id,data){PH[id]=data;const d=await idb();if(!d)return;try{d.transaction('p','readwrite').objectStore('p').put(data,id);}catch(e){}}
-async function phDel(id){delete PH[id];const d=await idb();if(d)try{d.transaction('p','readwrite').objectStore('p').delete(id);}catch(e){}}
+async function phPut(id,data){PH[id]=data;PH_SALE=true;planSync();const d=await idb();if(!d)return;try{d.transaction('p','readwrite').objectStore('p').put(data,id);}catch(e){}}
+async function phDel(id){delete PH[id];PH_SALE=true;const d=await idb();if(d)try{d.transaction('p','readwrite').objectStore('p').delete(id);}catch(e){}}
 async function phClear(){PH={};const d=await idb();if(d)try{d.transaction('p','readwrite').objectStore('p').clear();}catch(e){}}
 async function phLoad(){const d=await idb();if(!d)return;await new Promise(res=>{try{const st=d.transaction('p').objectStore('p');const out={};
   const c=st.openCursor();c.onsuccess=()=>{const cur=c.result;if(cur){out[cur.key]=cur.value;cur.continue();}else{PH=out;res();}};c.onerror=()=>res();}catch(e){res()}});}
 
 
+
+const URL_PIPI='https://karolus800.github.io/Pipi/';
+function qrPipi(){const el=document.getElementById('qrPipi');if(!el||el.dataset.ok)return;
+  loadScript('https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js').then(()=>{el.innerHTML='';new QRCode(el,{text:URL_PIPI,width:140,height:140,colorDark:'#0E1030',colorLight:'#ffffff'});el.dataset.ok=1;})
+  .catch(()=>{el.textContent='QR indisponible (hors ligne)';});}
+function copierLien(){try{navigator.clipboard.writeText(URL_PIPI).then(()=>toast('Lien copié.'),()=>toast(URL_PIPI));}catch(e){toast(URL_PIPI);}}
+
+/* ============ SYNCHRONISATION GOOGLE DRIVE (dossier appData privé) ============ */
+const GCID_DEF='';   // identifiant client Google (non secret)
+const SY_SCOPE='https://www.googleapis.com/auth/drive.appdata',SY_DOC='pipi_sync.json',SY_PH='pipi_photos.json';
+let SY={tok:null,exp:0,client:null,busy:false,t:null,ids:{},der:localStorage.getItem('pipi_sy_der')||'',err:'',docSig:'',phSig:localStorage.getItem('pipi_sy_phsig')||''};
+let PH_SALE=false;
+const syOn=()=>localStorage.getItem('pipi_sy_on')==='1';
+const syId=()=>GCID_DEF||localStorage.getItem('pipi_gcid')||'';
+const syPossible=()=>/^https:$/.test(location.protocol);
+function marqueReglages(){const h=JSON.stringify([S.creneaux,S.edt,S.samedi,S.trimestres,S.regles,S.auto]);if(h!==SY.rsig){if(SY.rsig!==undefined)S.majR=Date.now();SY.rsig=h;}}
+function syEtat(t,err){SY.err=err?t:'';if(!err&&t){SY.der=t;localStorage.setItem('pipi_sy_der',t);}const c=document.getElementById('syChip');
+  if(c){c.className='sychip'+(err?' err':'');c.innerHTML=err?'☁ '+t:'☁ synchro '+SY.der;c.classList.remove('hidden');}syncUI();}
+function syncUI(){const z=document.getElementById('syncZone');if(!z)return;
+  if(!syPossible()){z.innerHTML='<p class="stat">La synchronisation fonctionne dans la <b>version en ligne</b> (<a href="'+URL_PIPI+'" target="_blank" style="color:var(--bleu)">'+URL_PIPI+'</a>), sur l\'ordi comme sur le téléphone. Ce fichier ouvert depuis le PC ne peut pas se connecter à Google.</p>';return;}
+  if(!syId()){z.innerHTML='<p class="stat">Colle ici l\'identifiant client Google (se termine par <b>.apps.googleusercontent.com</b>) :</p><div class="row"><input class="inp" id="gcid" style="flex:1;min-width:260px" placeholder="xxxx.apps.googleusercontent.com"><button class="btn pri" onclick="syEnregId()">Enregistrer</button></div>';return;}
+  z.innerHTML=syOn()?`<div class="row"><button class="btn pri" onclick="syncDrive(true)">🔄 Synchroniser maintenant</button><button class="btn" onclick="syDeco()">Se déconnecter</button></div>
+    <p class="stat" style="margin-top:10px">${SY.err?'<span style="color:var(--rose)">'+esc(SY.err)+'</span>':(SY.der?'Dernière synchro : <b>'+SY.der+'</b>':'Pas encore synchronisé.')}</p>`
+   :`<div class="row"><button class="btn pri" onclick="syConnecter()">☁️ Se connecter avec Google</button></div><p class="stat" style="margin-top:10px">À faire une fois sur chaque appareil, avec le même compte Google.</p>`;}
+function syEnregId(){const v=(document.getElementById('gcid').value||'').trim();if(!/\.apps\.googleusercontent\.com$/.test(v)){toast('Identifiant non reconnu.',1);return;}localStorage.setItem('pipi_gcid',v);syncUI();}
+async function syClient(){if(SY.client)return SY.client;await loadScript('https://accounts.google.com/gsi/client');
+  SY.client=google.accounts.oauth2.initTokenClient({client_id:syId(),scope:SY_SCOPE,callback:()=>{}});return SY.client;}
+function syJeton(interactif){return new Promise(async(res,rej)=>{if(SY.tok&&Date.now()<SY.exp-60000)return res(SY.tok);
+  try{const c=await syClient();c.callback=r=>{if(r.error)return rej(new Error(r.error));SY.tok=r.access_token;SY.exp=Date.now()+(+r.expires_in||3600)*1000;res(SY.tok);};
+    c.error_callback=e=>rej(new Error(e.type||'popup'));c.requestAccessToken({prompt:interactif&&!syOn()?'consent':''});}catch(e){rej(e);}});}
+async function syConnecter(){try{await syJeton(true);localStorage.setItem('pipi_sy_on','1');await syncDrive(true);}catch(e){syEtat('connexion refusée ('+e.message+')',1);}}
+function syDeco(){try{if(SY.tok)google.accounts.oauth2.revoke(SY.tok,()=>{});}catch(e){}SY.tok=null;localStorage.removeItem('pipi_sy_on');const c=document.getElementById('syChip');if(c)c.classList.add('hidden');syncUI();toast('Synchronisation désactivée sur cet appareil.');}
+async function syApi(url,opt={}){const r=await fetch(url,{...opt,headers:{...(opt.headers||{}),Authorization:'Bearer '+SY.tok}});
+  if(r.status===401){SY.tok=null;throw new Error('jeton expiré');}if(!r.ok)throw new Error('Drive '+r.status);return r;}
+async function syTrouve(nom){if(SY.ids[nom])return SY.ids[nom];const r=await syApi('https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&fields=files(id,name,modifiedTime)&q='+encodeURIComponent("name='"+nom+"'"));
+  const j=await r.json();const f=(j.files||[])[0];if(f)SY.ids[nom]=f.id;return f?f.id:null;}
+async function syLire(nom){const id=await syTrouve(nom);if(!id)return null;const r=await syApi('https://www.googleapis.com/drive/v3/files/'+id+'?alt=media');return await r.json();}
+async function syEcrire(nom,obj){const corps=JSON.stringify(obj);let id=await syTrouve(nom);
+  if(id){await syApi('https://www.googleapis.com/upload/drive/v3/files/'+id+'?uploadType=media',{method:'PATCH',headers:{'Content-Type':'application/json'},body:corps});return;}
+  const b='pipi'+Date.now(),meta=JSON.stringify({name:nom,parents:['appDataFolder']});
+  const r=await syApi('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+b},
+    body:`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${corps}\r\n--${b}--`});SY.ids[nom]=(await r.json()).id;}
+const syDoc=()=>({app:'Pipi',v:1,classes:S.classes,passages:S.passages,tomb:S.tomb,creneaux:S.creneaux,edt:S.edt,samedi:S.samedi,trimestres:S.trimestres,regles:S.regles,auto:S.auto,majR:S.majR||0});
+/* fusion : rien n'est perdu, les suppressions sont propagées */
+function syFusion(R){const EM={},CM={};let chg=false;R.tomb=R.tomb||{p:{},c:{}};
+  for(const k in R.tomb.p)if(!S.tomb.p[k]||S.tomb.p[k]<R.tomb.p[k])S.tomb.p[k]=R.tomb.p[k];
+  for(const k in R.tomb.c)if(!S.tomb.c[k]||S.tomb.c[k]<R.tomb.c[k])S.tomb.c[k]=R.tomb.c[k];
+  // classes supprimées ailleurs
+  for(const id of Object.keys(S.classes)){const c=S.classes[id],t=S.tomb.c[cle(canonClasse(c.nom))];if(t&&t>(c.cree||0)){c.eleves.forEach(e=>phDel(e.id));delete S.classes[id];
+    S.passages=S.passages.filter(p=>p.classeId!==id);for(const k in S.edt)if(S.edt[k]===id)delete S.edt[k];chg=true;}}
+  for(const rid in (R.classes||{})){const rc=R.classes[rid],t=S.tomb.c[cle(canonClasse(rc.nom))];if(t&&t>(rc.cree||0))continue;
+    let lid=classeParNom(rc.nom);if(!lid){lid=S.classes[rid]?uid():rid;S.classes[lid]={nom:rc.nom,eleves:[],cree:rc.cree||Date.now()};chg=true;}CM[rid]=lid;const lc=S.classes[lid];
+    (rc.eleves||[]).forEach(re=>{let le=lc.eleves.find(x=>(re.edId&&x.edId==re.edId)||(cle(x.nom)===cle(re.nom)&&cle(x.prenom)===cle(re.prenom)));
+      if(!le){le={...re};if(eleveById(le.id))le.id=uid();lc.eleves.push(le);chg=true;}else if(!le.edId&&re.edId)le.edId=re.edId;EM[re.id]=le.id;});}
+  const parId={};S.passages.forEach(p=>parId[p.id]=p);
+  (R.passages||[]).forEach(rp=>{if(S.tomb.p[rp.id])return;const eid=EM[rp.eleveId],cid=CM[rp.classeId];if(!eid||!cid)return;const lp=parId[rp.id];
+    if(!lp){const np={...rp,eleveId:eid,classeId:cid};S.passages.push(np);parId[np.id]=np;chg=true;}
+    else if((!lp.retour&&rp.retour)||((rp.m||0)>(lp.m||0)&&(rp.retour||!lp.retour))){if(lp.retour!==rp.retour||lp.depart!==rp.depart){lp.retour=rp.retour;lp.depart=rp.depart;lp.m=rp.m;chg=true;}}});
+  const n0=S.passages.length;S.passages=S.passages.filter(p=>!S.tomb.p[p.id]);if(S.passages.length!==n0)chg=true;
+  if((R.majR||0)>(S.majR||0)){S.creneaux=R.creneaux||S.creneaux;S.samedi=!!R.samedi;S.trimestres=R.trimestres||S.trimestres;S.regles={...S.regles,...(R.regles||{})};S.auto=R.auto!==false;
+    const ed={};for(const k in (R.edt||{})){const v=CM[R.edt[k]];if(v)ed[k]=v;}S.edt=ed;S.majR=R.majR;SY.rsig=JSON.stringify([S.creneaux,S.edt,S.samedi,S.trimestres,S.regles,S.auto]);chg=true;}
+  if(S.classeActive&&!S.classes[S.classeActive])S.classeActive=Object.keys(S.classes)[0]||null;
+  return {chg,EM};}
+async function syncDrive(main){if(!syPossible()||!syOn()||!syId())return;if(SY.busy){SY.encore=true;return;}SY.busy=true;
+  try{await syJeton(!!main);
+    const R=await syLire(SY_DOC);let EM={};
+    if(R){const f=syFusion(R);EM=f.EM;if(f.chg){try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}render();}}
+    const doc=syDoc(),sig=JSON.stringify(doc);if(!R||sig!==JSON.stringify(R))await syEcrire(SY_DOC,doc);
+    // photos (fichier séparé)
+    const RP=await syLire(SY_PH);let phChg=false;
+    if(RP)for(const rid in RP){const lid=EM[rid]||rid;if(!PH[lid]&&eleveById(lid)){await phPut(lid,RP[rid]);phChg=true;}}
+    const lsig=Object.keys(PH).sort().join(',');if(!RP||lsig!==Object.keys(RP).sort().join(',')||PH_SALE){await syEcrire(SY_PH,PH);PH_SALE=false;}
+    if(phChg)render();
+    syEtat(new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}));if(main)toast('☁ Synchronisé.');
+  }catch(e){console.error(e);if(/popup|jeton|interaction|access_denied|token/i.test(e.message)){SY.tok=null;syEtat('toucher pour synchroniser',1);}else syEtat('synchro impossible ('+e.message+')',1);}
+  finally{SY.busy=false;if(SY.encore){SY.encore=false;planSync();}}}
+function planSync(){if(!syOn()||!syPossible())return;clearTimeout(SY.t);SY.t=setTimeout(()=>syncDrive(false),4000);}
+function initSync(){if(!syOn()||!syPossible())return;marqueReglages();
+  const chip=document.getElementById('syChip');if(chip){chip.classList.remove('hidden');chip.onclick=()=>syncDrive(true);}
+  // Google demande un geste de l'utilisateur pour donner le jeton : première touche = synchro
+  const go1=()=>{document.removeEventListener('pointerdown',go1,true);if(!SY.tok)syncDrive(true);};document.addEventListener('pointerdown',go1,true);
+  syEtat('toucher pour synchroniser',1);
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&SY.tok)syncDrive(false);});
+  setInterval(()=>{if(document.visibilityState==='visible'&&SY.tok&&!SY.busy)syncDrive(false);},45000);}
 /* ---------- sauvegarde automatique dans un dossier (Drive) ---------- */
 const FS_OK=typeof window.showDirectoryPicker==='function';
 const FS_NOM='Pipi_sauvegarde.json',FS_SOUS='Sauvegardes Pipi',FS_GARDE=8;
@@ -648,13 +745,13 @@ function clicEleve(eid){const enc=dehors().find(p=>p.eleveId===eid);if(enc){reto
   depart(eid);}
 function depart(eid,ts=Date.now(),retourTs=null){
   const e=eleveById(eid);const avant=alertesEleve(eid).map(a=>a.type+a.jour+a.cr);
-  S.passages.push({id:uid(),eleveId:eid,classeId:e.classeId,depart:ts,retour:retourTs});save();
+  S.passages.push({id:uid(),eleveId:eid,classeId:e.classeId,depart:ts,retour:retourTs,m:Date.now()});save();
   const ap=alertesEleve(eid);const cr=creneauDe(ts);
   if(ap.length){const nv=ap.filter(a=>!avant.includes(a.type+a.jour+a.cr));const a=nv[0]||ap[0];
     toast(`⚠ <b>${esc(nomComplet(e))}</b> : ${a.type==='creneau'?`${a.n}e passage le ${JOURS_L[a.jour]} en ${a.cr} (${S.regles.semaines} sem.)`:`${a.n} passages en 7 jours`}`,1);}
   else if(!retourTs)toast(`🚻 ${esc(nomComplet(e))} sort · ${libCr(cr)}`);
   render();}
-function retour(pid){const p=S.passages.find(x=>x.id===pid);if(!p)return;p.retour=Date.now();save();
+function retour(pid){const p=S.passages.find(x=>x.id===pid);if(!p)return;p.retour=Date.now();p.m=Date.now();save();
   toast(`✔ ${esc(nomComplet(eleveById(p.eleveId)))} de retour · <b>${duree(p.retour-p.depart)}</b>`);render();}
 
 /* ============ STATS ============ */
@@ -686,9 +783,38 @@ function fiche(eid){
     <div class="row" style="flex-direction:column;align-items:stretch"><button class="btn" onclick="fermer()">Fermer</button><button class="btn pri" onclick="pdfFiche('${eid}')">⬇ PDF</button></div></div>
     ${al.length?`<div style="margin-top:16px">${al.map(a=>`<div class="alr ${a.type==='hebdo'?'w':''}"><span style="font-size:22px">${a.type==='creneau'?'🔁':'📈'}</span><div><b>${a.type==='creneau'?`${a.n} passages le ${JOURS_L[a.jour]} en ${a.cr}`:`${a.n} passages en 7 jours`}</b><div class="d">${a.type==='creneau'?`sur les ${S.regles.semaines} dernières semaines`:'fréquence élevée'}</div></div></div>`).join('')}</div>`:''}
     <div class="cols" style="margin-top:16px"><div><h3 style="font-family:var(--fh);font-size:12px;letter-spacing:1.5px">JOUR × CRÉNEAU (année)</h3><div class="tw">${heatHTML(ps)}</div></div>
-    <div><h3 style="font-family:var(--fh);font-size:12px;letter-spacing:1.5px">DERNIERS PASSAGES</h3><div class="tw" style="max-height:260px"><table><tr><th>Date</th><th>Créneau</th><th>Sortie</th><th>Durée</th></tr>
-    ${ps.slice(0,40).map(p=>`<tr><td>${fmtDate(p.depart)}</td><td>${libCr(creneauDe(p.depart))}</td><td>${hm(p.depart)}</td><td>${durTag(p)}</td></tr>`).join('')||'<tr><td colspan="4" class="empty">Aucun passage</td></tr>'}</table></div></div></div>`);
+    <div><h3 style="font-family:var(--fh);font-size:12px;letter-spacing:1.5px">DERNIERS PASSAGES</h3><div class="tw" style="max-height:260px"><table><tr><th>Date</th><th>Créneau</th><th>Sortie</th><th>Durée</th><th></th></tr>
+    ${ps.slice(0,40).map(p=>`<tr><td>${fmtDate(p.depart)}</td><td>${libCr(creneauDe(p.depart))}</td><td>${hm(p.depart)}</td><td>${durTag(p)}</td><td><button class="btn sm" onclick="editPassage('${p.id}','${eid}')" title="Modifier">✎</button></td></tr>`).join('')||'<tr><td colspan="5" class="empty">Aucun passage</td></tr>'}</table></div></div></div>`);
 }
+
+/* ---------- modifier un passage (heures, durée) ---------- */
+const dIso=t=>{const d=new Date(t);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());};
+const hmS=t=>{const d=new Date(t);return pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds());};
+const tsDe=(j,h)=>{const [H,M,Sx]=h.split(':').map(Number);const [y,m,d]=j.split('-').map(Number);return new Date(y,m-1,d,H||0,M||0,Sx||0).getTime();};
+function editPassage(id,retourFiche){const p=S.passages.find(x=>x.id===id);if(!p)return;const e=eleveById(p.eleveId);
+  const dm=p.retour?Math.floor((p.retour-p.depart)/60000):'',ds=p.retour?Math.round((p.retour-p.depart)/1000)%60:'';
+  modal(`<h2>Modifier le passage</h2><p class="stat" style="margin:0 0 12px"><b>${esc(nomComplet(e))}</b></p>
+  <div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end">
+    <label class="stat">Jour<br><input class="inp" type="date" id="epJ" value="${dIso(p.depart)}"></label>
+    <label class="stat">Sortie<br><input class="inp" type="time" step="1" id="epD" value="${hmS(p.depart)}"></label>
+    <label class="stat">Retour<br><input class="inp" type="time" step="1" id="epR" value="${p.retour?hmS(p.retour):''}"></label></div>
+  <div class="row" style="gap:10px;align-items:flex-end;margin-top:12px">
+    <label class="stat">Durée<br><span style="display:flex;gap:6px;align-items:center"><input class="inp" type="number" min="0" max="600" id="epM" style="width:80px" value="${dm}"> min <input class="inp" type="number" min="0" max="59" id="epS" style="width:70px" value="${ds}"> s</span></label>
+    <button class="btn" onclick="epSansRetour()">Toujours dehors</button></div>
+  <p class="stat" id="epInfo" style="margin-top:10px">Change l'heure de retour <b>ou</b> la durée : l'autre se met à jour toute seule.</p>
+  <div class="row" style="justify-content:space-between;margin-top:18px"><button class="btn dan" onclick="supprPassage('${id}')">Supprimer</button>
+    <span style="display:flex;gap:8px"><button class="btn" onclick="${retourFiche?`fiche('${retourFiche}')`:'fermer()'}">Annuler</button><button class="btn pri" onclick="epValider('${id}','${retourFiche||''}')">Enregistrer</button></span></div>`);
+  const $=i=>document.getElementById(i);
+  const depuisRetour=()=>{if(!$('epR').value){$('epM').value='';$('epS').value='';return;}const d=tsDe($('epJ').value,$('epD').value||'00:00:00'),r=tsDe($('epJ').value,$('epR').value);
+    let ms=r-d;if(ms<0)ms+=0;$('epM').value=ms>=0?Math.floor(ms/60000):'';$('epS').value=ms>=0?Math.round(ms/1000)%60:'';$('epInfo').innerHTML=ms<0?'<span style="color:var(--rose)">Le retour est avant la sortie.</span>':'Durée : <b>'+duree(ms)+'</b>';};
+  const depuisDuree=()=>{if($('epM').value===''&&$('epS').value==='')return;const ms=((+$('epM').value||0)*60+(+$('epS').value||0))*1000,d=tsDe($('epJ').value,$('epD').value||'00:00:00');$('epR').value=hmS(d+ms);$('epInfo').innerHTML='Retour : <b>'+hm(d+ms)+'</b> · durée <b>'+duree(ms)+'</b>';};
+  $('epR').oninput=depuisRetour;$('epM').oninput=depuisDuree;$('epS').oninput=depuisDuree;$('epD').oninput=()=>{if($('epM').value!==''||$('epS').value!=='')depuisDuree();};$('epJ').oninput=$('epD').oninput;}
+function epSansRetour(){document.getElementById('epR').value='';document.getElementById('epM').value='';document.getElementById('epS').value='';document.getElementById('epInfo').textContent='Le passage restera « dehors » (chrono relancé).';}
+function epValider(id,rf){const p=S.passages.find(x=>x.id===id);if(!p)return;const $=i=>document.getElementById(i);
+  const d=tsDe($('epJ').value,$('epD').value||'00:00:00');if(isNaN(d)){toast('Heure de sortie invalide.',1);return;}
+  let r=null;if($('epR').value){r=tsDe($('epJ').value,$('epR').value);if(r<d){toast('Le retour doit être après la sortie.',1);return;}if(r>Date.now()){toast('Le retour ne peut pas être dans le futur.',1);return;}}
+  if(!r&&dehors().some(x=>x.id!==id&&x.eleveId!==p.eleveId&&false)){}
+  p.depart=d;p.retour=r;p.m=Date.now();save();fermer();toast('✔ Passage modifié.');render();if(rf)fiche(rf);}
 function durTag(p){if(!p.retour)return '<span class="tag w">dehors</span>';const ms=p.retour-p.depart;return ms>S.regles.long*60000?`<span class="tag d">${duree(ms)}</span>`:duree(ms);}
 
 /* ============ HISTORIQUE ============ */
@@ -708,8 +834,8 @@ function renderHisto(){const L=histoFiltre();const st=stats(L);
   document.getElementById('tHisto').innerHTML='<tr><th>Date</th><th>Élève</th><th>Classe</th><th>Créneau</th><th>Sortie</th><th>Retour</th><th>Durée</th><th></th></tr>'+
   (L.map(p=>{const e=eleveById(p.eleveId);return `<tr><td>${fmtDate(p.depart)}</td><td><span class="mini">${photoHTML(e)}</span><button class="link" onclick="fiche('${p.eleveId}')">${esc(nomComplet(e))}</button></td>
     <td>${esc(S.classes[p.classeId]?.nom||'')}</td><td>${libCr(creneauDe(p.depart))}</td><td>${hm(p.depart)}</td><td>${p.retour?hm(p.retour):'—'}</td><td>${durTag(p)}</td>
-    <td><button class="btn sm dan" onclick="supprPassage('${p.id}')">✕</button></td></tr>`;}).join('')||'<tr><td colspan="8" class="empty">Aucun passage.</td></tr>');}
-function supprPassage(id){confirmer('Supprimer ce passage ?',()=>{S.passages=S.passages.filter(p=>p.id!==id);save();render();});}
+    <td style="white-space:nowrap"><button class="btn sm" onclick="editPassage('${p.id}')" title="Modifier">✎</button> <button class="btn sm dan" onclick="supprPassage('${p.id}')">✕</button></td></tr>`;}).join('')||'<tr><td colspan="8" class="empty">Aucun passage.</td></tr>');}
+function supprPassage(id){confirmer('Supprimer ce passage ?',()=>{S.tomb.p[id]=Date.now();S.passages=S.passages.filter(p=>p.id!==id);save();render();});}
 function ouvrirManuel(){const cl=classesTriees();if(!cl.length){toast('Importe d\'abord une classe.');return;}const now=new Date();
   modal(`<h2>Passage oublié</h2><div class="set"><label class="f">Élève</label><select class="inp" id="mEl">${cl.map(([id,c])=>`<optgroup label="${esc(c.nom)}">${[...c.eleves].sort((a,b)=>a.nom.localeCompare(b.nom,'fr')).map(e=>`<option value="${e.id}">${esc(nomComplet(e))}</option>`).join('')}</optgroup>`).join('')}</select>
   <div class="cols" style="grid-template-columns:repeat(3,1fr);gap:10px"><div><label class="f">Date</label><input class="inp" type="date" id="mD" value="${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}"></div>
@@ -950,7 +1076,7 @@ async function importEdtPdf(f){if(!f)return;busy(true,'LECTURE DE L\'EMPLOI DU T
   }catch(e){console.error(e);busy(false);toast('Impossible de lire ce PDF.',1);}}
 let PROPOSE=[],PROPOSE_CR=null,PROPOSE_ANCIEN=null;
 function classeParNom(n){const k=cle(canonClasse(n));return Object.keys(S.classes).find(id=>cle(canonClasse(S.classes[id].nom))===k);}
-function assurerClasse(n){let id=classeParNom(n);if(!id){id=uid();S.classes[id]={nom:canonClasse(n),eleves:[]};}return id;}
+function assurerClasse(n){let id=classeParNom(n);if(!id){id=uid();S.classes[id]={nom:canonClasse(n),eleves:[],cree:Date.now()};delete S.tomb.c[cle(canonClasse(n))];}return id;}
 function validerEdt(){const maj=PROPOSE_CR&&document.getElementById('edtCr')&&document.getElementById('edtCr').checked;
   if(PROPOSE_CR&&!maj&&PROPOSE_ANCIEN)PROPOSE=PROPOSE_ANCIEN;
   if(maj){const ancien=S.creneaux,ed={};Object.entries(S.edt).forEach(([k,v])=>{const [j,code]=k.split('|');const c=ancien.find(c=>c.code===code);if(!c)return;
@@ -1043,7 +1169,7 @@ function integrer(eleves,def){let n=0;eleves.forEach(e=>{const cid=assurerClasse
   if(!c.eleves.some(x=>cle(x.nom)===cle(e.nom)&&cle(x.prenom)===cle(e.prenom))){c.eleves.push({id:uid(),nom:e.nom,prenom:e.prenom});n++;}if(!S.classeActive)S.classeActive=cid;});save();return n;}
 
 /* ============ RÉGLAGES ============ */
-function renderParams(){fsEtat();const R=S.regles;const s=(i,v)=>document.getElementById(i).value=v;s('rgSeuil',R.seuil);s('rgSem',R.semaines);s('rgHebdo',R.hebdo);s('rgLong',R.long);
+function renderParams(){fsEtat();qrPipi();syncUI();const R=S.regles;const s=(i,v)=>document.getElementById(i).value=v;s('rgSeuil',R.seuil);s('rgSem',R.semaines);s('rgHebdo',R.hebdo);s('rgLong',R.long);
   document.getElementById('rgSeul').checked=R.seul;renderCrEdit();
   document.getElementById('trEdit').innerHTML=S.trimestres.map((t,i)=>`<div class="cr-row" style="grid-template-columns:50px 1fr 1fr"><b style="align-self:center;font-family:var(--fh)">${t.nom}</b><input class="inp" type="date" value="${t.du}" data-t="${i}" data-k="du"><input class="inp" type="date" value="${t.au}" data-t="${i}" data-k="au"></div>`).join('');
   const cl=classesTriees();document.getElementById('clList').innerHTML=cl.length?`<table><tr><th>Classe</th><th>Élèves</th><th>Photos</th><th>Passages</th><th>Créneaux EDT</th><th></th></tr>`+cl.map(([id,c])=>`<tr><td><b>${esc(c.nom)}</b></td><td>${c.eleves.length}</td>
@@ -1057,14 +1183,14 @@ function saveRegles(){const g=i=>Math.max(1,parseInt(document.getElementById(i).
 function saveTrim(){document.querySelectorAll('#trEdit input').forEach(i=>{S.trimestres[+i.dataset.t][i.dataset.k]=i.value;});save();toast('Trimestres enregistrés.');}
 function renommer(id){modal(`<h2>Renommer la classe</h2><input class="inp" style="width:100%;margin-top:10px" id="rn" value="${esc(S.classes[id].nom)}"><div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" onclick="fermer()">Annuler</button><button class="btn pri" id="rnOk">OK</button></div>`);
   document.getElementById('rnOk').onclick=()=>{const v=document.getElementById('rn').value.trim();if(v)S.classes[id].nom=v;save();fermer();render();};}
-function supprClasse(id){confirmer(`Supprimer <b>${esc(S.classes[id].nom)}</b>, ses élèves, leurs photos et tout l'historique ?`,()=>{S.classes[id].eleves.forEach(e=>phDel(e.id));delete S.classes[id];
+function supprClasse(id){confirmer(`Supprimer <b>${esc(S.classes[id].nom)}</b>, ses élèves, leurs photos et tout l'historique ?`,()=>{const tn=Date.now();S.tomb.c[cle(canonClasse(S.classes[id].nom))]=tn;S.passages.filter(p=>p.classeId===id).forEach(p=>S.tomb.p[p.id]=tn);S.classes[id].eleves.forEach(e=>phDel(e.id));delete S.classes[id];
   S.passages=S.passages.filter(p=>p.classeId!==id);for(const k in S.edt)if(S.edt[k]===id)delete S.edt[k];save();render();});}
 function exportJSON(){download('pipi_sauvegarde_'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify({...S,photos:PH}),'application/json');}
 function restaurer(f){if(!f)return;f.text().then(t=>{try{restaurerObj(JSON.parse(t));}catch(e){toast('Ce fichier n\'est pas une sauvegarde Pipi.',1);}});}
 function restaurerObj(o){if(!o.classes||!o.passages){toast('Ce fichier n\'est pas une sauvegarde Pipi.',1);return;}
   confirmer('Remplacer toutes les données actuelles par cette sauvegarde ?',async()=>{const ph=o.photos||{};delete o.photos;delete o.app;delete o.version;delete o.date;S={...S,...o};save();await phClear();for(const k in ph)await phPut(k,ph[k]);render();toast('Sauvegarde restaurée.');});}
-function purgerHisto(){confirmer('Effacer <b>tout l\'historique</b> (classes et photos conservées) ?',()=>{S.passages=[];save();render();});}
-function toutEffacer(){confirmer('Effacer <b>toutes</b> les données : classes, photos, historique, emploi du temps ?',async()=>{S.classes={};S.passages=[];S.classeActive=null;S.edt={};save();await phClear();render();});}
+function purgerHisto(){confirmer('Effacer <b>tout l\'historique</b> (classes et photos conservées) ?',()=>{const tn=Date.now();S.passages.forEach(p=>S.tomb.p[p.id]=tn);S.passages=[];save();render();});}
+function toutEffacer(){confirmer('Effacer <b>toutes</b> les données : classes, photos, historique, emploi du temps ?',async()=>{const tn=Date.now();Object.values(S.classes).forEach(c=>S.tomb.c[cle(canonClasse(c.nom))]=tn);S.passages.forEach(p=>S.tomb.p[p.id]=tn);S.classes={};S.passages=[];S.classeActive=null;S.edt={};save();await phClear();render();});}
 
 /* ============ IMPORT AUTOMATIQUE DE L'EXPORT ECOLEDIRECTE ============ */
 // Le script ed_export dépose boussole_ed_import.js dans Informatique\Gestion_de_classe : Pipi le relit tout seul.
@@ -1086,7 +1212,7 @@ function autoED(force){if(location.protocol!=='file:'){if(force){toast('Version 
 
 /* ============ DÉMARRAGE ============ */
 load();render();
-phLoad().then(()=>{syncAuto(true);render();autoED(false);initFS();});
+phLoad().then(()=>{syncAuto(true);render();autoED(false);initFS();initSync();});
 window.addEventListener('focus',()=>autoED(false));
 setInterval(()=>{tickHud();tickDock();},1000);
 setInterval(()=>syncAuto(false),15000);
