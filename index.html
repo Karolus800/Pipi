@@ -450,7 +450,7 @@ tr:hover td{background:rgba(61,155,255,.05)}
 /* ============================================================
    PIPI v2 — Karolus800
    ============================================================ */
-const KEY='pipi_v1';const PIPI_V='2026-12-11b';
+const KEY='pipi_v1';const PIPI_V='2026-12-15a';
 const JOURS=['Dim','Lun','Mar','Mer','Jeu','Ven','Sam'];
 const JOURS_L=['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'];
 const CRENEAUX_DEF=[
@@ -616,7 +616,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const norm=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().trim();
 const cle=s=>norm(s).replace(/[^a-z0-9]/g,'');
 const J=864e5;
-function toast(m,w){const t=document.createElement('div');t.className='toast'+(w?' w':'');t.innerHTML=m;document.getElementById('toasts').appendChild(t);setTimeout(()=>t.remove(),w?7000:3800);}
+function toast(m,w,ms){const t=document.createElement('div');t.className='toast'+(w?' w':'');t.innerHTML=m;document.getElementById('toasts').appendChild(t);setTimeout(()=>t.remove(),ms||(w?7000:3800));}
 const pad=n=>String(n).padStart(2,'0');
 function hm(d){d=new Date(d);return pad(d.getHours())+':'+pad(d.getMinutes());}
 function fmtDate(ts){const d=new Date(ts);return JOURS[d.getDay()]+' '+d.toLocaleDateString('fr-FR');}
@@ -746,11 +746,14 @@ function clicEleve(eid){const enc=dehors().find(p=>p.eleveId===eid);if(enc){reto
   depart(eid);}
 function depart(eid,ts=Date.now(),retourTs=null){
   const e=eleveById(eid);const avant=alertesEleve(eid).map(a=>a.type+a.jour+a.cr);
+  const prev8=retourTs?[]:S.passages.filter(p=>p.eleveId===eid&&p.depart<ts&&p.depart>=ts-8*86400000).sort((x,y)=>y.depart-x.depart);
   S.passages.push({id:uid(),eleveId:eid,classeId:e.classeId,depart:ts,retour:retourTs,m:Date.now()});save();
   const ap=alertesEleve(eid);const cr=creneauDe(ts);
   if(ap.length){const nv=ap.filter(a=>!avant.includes(a.type+a.jour+a.cr));const a=nv[0]||ap[0];
     toast(`⚠ <b>${esc(nomComplet(e))}</b> : ${a.type==='creneau'?`${a.n}e passage le ${JOURS_L[a.jour]} en ${a.cr} (${S.regles.semaines} sem.)`:`${a.n} passages en 7 jours`}`,1);}
   else if(!retourTs)toast(`🚻 ${esc(nomComplet(e))} sort · ${libCr(cr)}`);
+  if(!retourTs){const L=prev8.slice(0,5).map(p=>`${JOURS[new Date(p.depart).getDay()]} ${new Date(p.depart).toLocaleDateString('fr-FR',{day:'2-digit',month:'2-digit'})} ${hm(p.depart)}${p.retour?' ('+duree(p.retour-p.depart)+')':''}`);
+    toast(prev8.length?`🔁 <b>${esc(nomComplet(e))}</b> est déjà sorti·e <b>${prev8.length} fois</b> en 8 jours :<br><small>${L.join('<br>')}${prev8.length>5?'<br>…':''}</small>`:`🆕 <b>${esc(nomComplet(e))}</b> : 1<sup>er</sup> passage en 8 jours`,prev8.length?1:0,prev8.length?10000:4500);}
   render();}
 function retour(pid){const p=S.passages.find(x=>x.id===pid);if(!p)return;p.retour=Date.now();p.m=Date.now();save();
   toast(`✔ ${esc(nomComplet(eleveById(p.eleveId)))} de retour · <b>${duree(p.retour-p.depart)}</b>`);render();}
