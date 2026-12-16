@@ -450,7 +450,7 @@ tr:hover td{background:rgba(61,155,255,.05)}
 /* ============================================================
    PIPI v2 — Karolus800
    ============================================================ */
-const KEY='pipi_v1';const PIPI_V='2026-12-15a';
+const KEY='pipi_v1';const PIPI_V='2026-12-16a';
 const JOURS=['Dim','Lun','Mar','Mer','Jeu','Ven','Sam'];
 const JOURS_L=['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'];
 const CRENEAUX_DEF=[
@@ -742,8 +742,14 @@ function tickDock(){document.querySelectorAll('.outc').forEach(el=>{const ms=Dat
   const col=lg?'#FF48B0':ms>L*.75?'#FFE45C':'#3D9BFF';c.setAttribute('stroke',col);c.style.filter=`drop-shadow(0 0 6px ${col})`;});}
 
 function clicEleve(eid){const enc=dehors().find(p=>p.eleveId===eid);if(enc){retour(enc.id);return;}
-  const aut=dehors();if(S.regles.seul&&aut.length){confirmer(`<b>${esc(aut.map(p=>nomComplet(eleveById(p.eleveId))).join(', '))}</b> est déjà dehors. Laisser sortir quand même ?`,()=>depart(eid));return;}
-  depart(eid);}
+  const aut=dehors();const go=()=>{const now=Date.now(),mine=S.passages.filter(p=>p.eleveId===eid);
+    const n3=mine.filter(p=>p.depart>=now-3*86400000),n30=mine.filter(p=>p.depart>=now-30*86400000);
+    if(n3.length>=1||n30.length>=3){const e=eleveById(eid);const L=(n3.length>=1?n3:n30).slice().sort((x,y)=>y.depart-x.depart).slice(0,5).map(p=>`${JOURS[new Date(p.depart).getDay()]} ${new Date(p.depart).toLocaleDateString('fr-FR',{day:'2-digit',month:'2-digit'})} ${hm(p.depart)}`);
+      const why=[n3.length>=1?`<b>${n3.length} fois</b> en 3 jours`:'',n30.length>=3?`<b>${n30.length} fois</b> en 30 jours`:''].filter(Boolean).join(' et ');
+      confirmer(`<b>${esc(nomComplet(e))}</b> est déjà sorti·e ${why}.<br><small>${L.join(' · ')}</small><br>Le laisser sortir quand même ?`,()=>depart(eid));return;}
+    depart(eid);};
+  if(S.regles.seul&&aut.length){confirmer(`<b>${esc(aut.map(p=>nomComplet(eleveById(p.eleveId))).join(', '))}</b> est déjà dehors. Laisser sortir quand même ?`,go);return;}
+  go();}
 function depart(eid,ts=Date.now(),retourTs=null){
   const e=eleveById(eid);const avant=alertesEleve(eid).map(a=>a.type+a.jour+a.cr);
   const prev8=retourTs?[]:S.passages.filter(p=>p.eleveId===eid&&p.depart<ts&&p.depart>=ts-8*86400000).sort((x,y)=>y.depart-x.depart);
